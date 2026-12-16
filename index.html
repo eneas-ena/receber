@@ -224,6 +224,14 @@
   html[data-theme=light] .aviso-lgpd summary{color:var(--ink)}
   body.panel .consent, body.panel .aviso-lgpd summary{color:var(--parchment)}
   .badge.semconsent{background:var(--warn);color:#fff;border-color:var(--warn)}
+  .badge.menor{background:#7A4FB5;color:#fff;border-color:#7A4FB5}
+  .menor-aviso{font-size:.86rem;color:var(--ink-soft);margin:10px 0 2px;line-height:1.4}
+  .menor-box{margin:6px 0 2px;padding:14px;border:1.5px solid #7A4FB5;border-radius:12px;
+    background:rgba(122,79,181,.06)}
+  .menor-titulo{font-weight:700;color:#7A4FB5;margin-bottom:4px;font-size:.95rem}
+  .menor-nota{margin-top:12px;font-size:.88rem;line-height:1.45;color:var(--ink-soft);
+    background:rgba(201,162,39,.08);border-radius:10px;padding:10px 12px}
+  body.panel .menor-aviso{color:var(--parchment)}
   .venc-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
   .venc-aviso{font-size:.9rem;opacity:.8;margin-bottom:14px;line-height:1.5}
   .venc-sel{display:flex;gap:8px;align-items:center;margin-left:auto}
@@ -241,11 +249,11 @@
 const SUPABASE_URL = "https://ghjbljypxksubmcsvaig.supabase.co";
 const SUPABASE_KEY = "sb_publishable_qXCYqg1WdmelY9D1mptZXg_U8NdoKby";
 
-const VERSAO = "2.1.1";
+const VERSAO = "2.2.0";
 
 // LGPD — versão do texto de privacidade que a pessoa aceita ao enviar a ficha.
 // Se um dia mudar o texto do aviso, suba este número; o banco guarda qual foi aceito.
-const CONSENT_VERSAO = "1.0";
+const CONSENT_VERSAO = "1.1";
 const CONTATO_PRIVACIDADE = "eneaspr+vidas@gmail.com";
 
 // Acesso: as senhas NÃO ficam aqui. Elas ficam no Supabase (Authentication → Users).
@@ -271,9 +279,13 @@ function msgBoasVindas(v){
   return m;
 }
 function msgLider(d){
-  return `A paz! Temos uma decisão da Rede ${d.rede} para acompanhamento:\n\n`+
-    `👤 ${d.nome}\n📱 ${fmtFone(d.whatsapp)}\n📍 ${d.endereco||"—"}\n✝️ Motivo: ${d.motivo}\n\n`+
-    `Por favor, entre em contato convidando para uma célula próxima. Deus abençoe!`;
+  let m = `A paz! Temos uma decisão da Rede ${d.rede} para acompanhamento:\n\n`+
+    `👤 ${d.nome}\n📱 ${fmtFone(d.whatsapp)}\n📍 ${d.endereco||"—"}\n✝️ Motivo: ${d.motivo}\n`;
+  if(d.maior_idade === false)
+    m += `\n⚠️ MENOR DE IDADE — o contato deve ser feito com o responsável:\n`+
+         `👪 ${d.responsavel_nome||"—"}\n📱 ${fmtFone(d.responsavel_whatsapp||"")}\n`;
+  m += `\nPor favor, entre em contato convidando para uma célula próxima. Deus abençoe!`;
+  return m;
 }
 /* ================================================ */
 
@@ -403,9 +415,10 @@ function formVisitante(){
     <textarea id="v_desc" placeholder="Se quiser, conte um pouco mais para orarmos por você"></textarea>
     <input class="hp" id="v_hp" tabindex="-1" autocomplete="off">
     ${avisoPrivacidadeHtml()}
+    <p class="menor-aviso">Menores de 18 anos devem preencher esta ficha junto com o pai, a mãe ou o responsável.</p>
     <label class="consent" for="v_consent">
       <input type="checkbox" id="v_consent" onchange="$('#v_btn').disabled=!this.checked">
-      <span>Li o aviso acima e <b>autorizo</b> a ${IGREJA} a guardar e usar meus dados para este contato.</span>
+      <span>Li o aviso acima e <b>autorizo</b> a ${IGREJA} a guardar e usar meus dados para este contato. Se for menor de 18 anos, confirmo que meu responsável está ciente e de acordo.</span>
     </label>
     <button class="btn-main" id="v_btn" onclick="enviarVisitante()" disabled>Enviar minha ficha</button>`;
   document.querySelector(`#v_culto .chip[data-v="${cultoAgora()}"]`)?.classList.add("on");
@@ -451,6 +464,12 @@ function avisoPrivacidadeHtml(){
 
 function formDecisao(){
   $("#fichaCard").innerHTML = `
+    <label>A pessoa tem 18 anos ou mais?</label>
+    <div class="chips" id="d_maior">
+      <button type="button" class="chip" data-v="Sim" onclick="togMaior(this,true)">Sim</button>
+      <button type="button" class="chip" data-v="Não" onclick="togMaior(this,false)">Não</button>
+    </div>
+    <div id="d_menor_box"></div>
     <label for="d_nome">Nome</label>
     <input id="d_nome" autocomplete="name" placeholder="Nome completo">
     <label for="d_zap">WhatsApp</label>
@@ -469,6 +488,28 @@ function formDecisao(){
     <button class="btn-main" id="d_btn" onclick="enviarDecisao()">Enviar ficha de decisão</button>`;
 }
 
+// Alterna Sim/Não da maioridade e mostra/esconde a seção do responsável.
+window.togMaior = (el, maior)=>{
+  el.parentElement.querySelectorAll(".chip").forEach(c=>c.classList.remove("on"));
+  el.classList.add("on");
+  $("#d_menor_box").innerHTML = maior ? "" : `
+    <div class="menor-box">
+      <p class="menor-titulo">Menor de 18 anos — precisamos da autorização do responsável.</p>
+      <label for="d_resp_nome">Nome do responsável</label>
+      <input id="d_resp_nome" autocomplete="name" placeholder="Pai, mãe ou responsável legal">
+      <label for="d_resp_zap">WhatsApp do responsável</label>
+      <input id="d_resp_zap" inputmode="tel" placeholder="(83) 90000-0000">
+      <label class="consent" for="d_resp_consent">
+        <input type="checkbox" id="d_resp_consent">
+        <span>O pai, a mãe ou o responsável legal foi informado e <b>autorizou</b> guardar estes dados e fazer contato.</span>
+      </label>
+      <div class="menor-nota">
+        🕊️ Se o responsável não estiver presente agora, acolha e ore com o jovem normalmente.
+        Preencha esta ficha <b>depois</b>, quando houver a autorização — nada é guardado até você salvar.
+      </div>
+    </div>`;
+};
+
 window.enviarDecisao = async ()=>{
   if($("#d_hp").value) return;
   const nome=$("#d_nome").value.trim(), zap=soDigitos($("#d_zap").value);
@@ -477,10 +518,29 @@ window.enviarDecisao = async ()=>{
   if(zap.length<10) return toast("Confira o WhatsApp");
   if(!motivo) return toast("Marque o motivo da decisão");
   if(!rede) return toast("Marque a Rede de acompanhamento");
+  const maiorSel = document.querySelector("#d_maior .chip.on");
+  if(!maiorSel) return toast("Informe se a pessoa tem 18 anos ou mais");
+  const maior = maiorSel.dataset.v === "Sim";
   if(!$("#d_consent")?.checked) return toast("Confirme que a pessoa foi informada e autorizou");
+
+  let resp = null;
+  if(!maior){
+    const rn = $("#d_resp_nome")?.value.trim(), rz = soDigitos($("#d_resp_zap")?.value);
+    if(!rn) return toast("Escreva o nome do responsável");
+    if(rz.length<10) return toast("Confira o WhatsApp do responsável");
+    if(!$("#d_resp_consent")?.checked) return toast("Confirme a autorização do responsável");
+    resp = { nome: rn, whatsapp: rz };
+  }
+
   const endereco = $("#d_end").value.trim() || null;
   fichaPendente = { nome, whatsapp: zap, endereco, motivo, rede, status: "novo",
-    consentimento: true, consent_em: new Date().toISOString(), consent_versao: CONSENT_VERSAO };
+    consentimento: true, consent_em: new Date().toISOString(), consent_versao: CONSENT_VERSAO,
+    maior_idade: maior,
+    responsavel_nome: resp ? resp.nome : null,
+    responsavel_whatsapp: resp ? resp.whatsapp : null,
+    responsavel_consentimento: resp ? true : null,
+    responsavel_consent_em: resp ? new Date().toISOString() : null };
+
   const linha = (r, v) => `<div style="display:flex;gap:10px;padding:7px 0;border-bottom:1px solid var(--gold-dim)">
       <span style="min-width:92px;color:var(--gold-light);font-size:.88rem">${r}</span><span>${esc(v)}</span></div>`;
   abrirModal(`
@@ -491,6 +551,9 @@ window.enviarDecisao = async ()=>{
     ${linha("Endereço", endereco || "—")}
     ${linha("Motivo", motivo)}
     ${linha("Rede", rede)}
+    ${linha("Idade", maior ? "18 anos ou mais" : "Menor de idade")}
+    ${resp ? linha("Responsável", resp.nome) : ""}
+    ${resp ? linha("Zap resp.", fmtFone(resp.whatsapp)) : ""}
     <div class="rowbtns" style="margin-top:18px">
       <button class="btn-s gold" id="d_conf" onclick="confirmarDecisao()">✓ Está certo, salvar</button>
       <button class="btn-s" onclick="fecharModal()">Corrigir</button>
@@ -690,12 +753,16 @@ function drawKanban(){
     if(!cards.length) html += `<div class="empty" style="padding:18px 6px;font-size:.85rem">—</div>`;
     cards.forEach(d=>{
       const i = STATUS.indexOf(st);
+      const menor = d.maior_idade === false;
       html += `<div class="kcard">
         <b>${esc(d.nome)}</b>
         <div class="meta">${fmtData(d.criado_em)} · ${fmtFone(d.whatsapp)}</div>
         <div style="margin-top:6px">
           <span class="badge">${d.rede}</span><span class="badge">${d.motivo}</span>
+          ${menor?`<span class="badge menor">Menor de idade</span>`:""}
+          ${d.maior_idade==null?`<span class="badge semconsent">idade não informada</span>`:""}
         </div>
+        ${menor?`<div class="meta" style="margin-top:5px">👪 Responsável: ${esc(d.responsavel_nome||"—")}${d.responsavel_whatsapp?` · ${fmtFone(d.responsavel_whatsapp)}`:""}</div>`:""}
         ${d.endereco?`<div class="meta" style="margin-top:5px">📍 ${esc(d.endereco)}</div>`:""}
         <div class="lider-line">
           <input placeholder="Líder responsável" value="${esc(d.lider||"")}"
@@ -770,24 +837,51 @@ window.editarDec = id=>{
     <label>Endereço</label><input id="e_end" value="${esc(d.endereco||"")}">
     <label>Motivo</label>${selHtml("e_mot", MOTIVOS, d.motivo)}
     <label>Rede</label>${selHtml("e_rede", REDES, d.rede)}
+    <label>Idade</label>
+    <select id="e_maior" onchange="toggleEditMenor(this.value)">
+      <option value="" ${d.maior_idade==null?"selected":""}>Idade não informada</option>
+      <option value="sim" ${d.maior_idade===true?"selected":""}>18 anos ou mais</option>
+      <option value="nao" ${d.maior_idade===false?"selected":""}>Menor de idade</option>
+    </select>
+    <div id="e_menor_box">${d.maior_idade===false?editMenorHtml(d):""}</div>
     <label>Líder responsável</label><input id="e_lider" value="${esc(d.lider||"")}">
     <div class="rowbtns" style="margin-top:16px">
       <button class="btn-s gold" onclick="salvarDec('${id}')">Salvar</button>
       <button class="btn-s" onclick="fecharModal()">Cancelar</button>
     </div>`);
 };
+function editMenorHtml(d){
+  return `
+    <label>Nome do responsável</label><input id="e_resp_nome" value="${esc(d?.responsavel_nome||"")}">
+    <label>WhatsApp do responsável</label><input id="e_resp_zap" inputmode="tel" value="${esc(d?.responsavel_whatsapp||"")}">`;
+}
+window.toggleEditMenor = v=>{ $("#e_menor_box").innerHTML = v==="nao" ? editMenorHtml(null) : ""; };
 window.salvarDec = async id=>{
   const d = cacheDec.find(x=>x.id===id); if(!d) return;
+  const maiorV = $("#e_maior").value;  // "" = não informado, "sim", "nao"
   const dados = {
     nome: $("#e_nome").value.trim(),
     whatsapp: soDigitos($("#e_zap").value),
     endereco: $("#e_end").value.trim() || null,
     motivo: $("#e_mot").value,
     rede: $("#e_rede").value,
-    lider: $("#e_lider").value.trim() || null
+    lider: $("#e_lider").value.trim() || null,
+    maior_idade: maiorV==="sim" ? true : maiorV==="nao" ? false : null
   };
   if(!dados.nome) return toast("Nome não pode ficar vazio");
   if(dados.whatsapp.length<10) return toast("Confira o WhatsApp");
+  if(maiorV==="nao"){
+    const rn = $("#e_resp_nome")?.value.trim(), rz = soDigitos($("#e_resp_zap")?.value);
+    if(!rn) return toast("Escreva o nome do responsável");
+    if(rz.length<10) return toast("Confira o WhatsApp do responsável");
+    dados.responsavel_nome = rn;
+    dados.responsavel_whatsapp = rz;
+    if(d.responsavel_consentimento == null){ dados.responsavel_consentimento = true; dados.responsavel_consent_em = new Date().toISOString(); }
+  } else {
+    // deixou de ser menor: limpa os dados do responsável
+    dados.responsavel_nome = null; dados.responsavel_whatsapp = null;
+    dados.responsavel_consentimento = null; dados.responsavel_consent_em = null;
+  }
   const { error } = await db.from("rec_decisoes").update(dados).eq("id",id);
   if(error) return toast("Erro ao salvar");
   Object.assign(d, dados);
@@ -824,7 +918,9 @@ window.encaminhar = id=>{
 };
 window.zapDireto = id=>{
   const d = cacheDec.find(x=>x.id===id); if(!d) return;
-  window.open(`https://wa.me/${foneWa(d.whatsapp)}`,"_blank");
+  // Menor de idade: o contato é sempre com o responsável.
+  const fone = (d.maior_idade === false && d.responsavel_whatsapp) ? d.responsavel_whatsapp : d.whatsapp;
+  window.open(`https://wa.me/${foneWa(fone)}`,"_blank");
 };
 
 /* ---- Resumo ---- */
