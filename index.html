@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>RECEBER · Igreja Vidas</title>
 <meta name="description" content="Acolhimento de visitantes e acompanhamento de decisões — Igreja Vidas">
 <meta name="theme-color" content="#0E1A2F">
@@ -22,8 +22,8 @@
     --radius:14px;
   }
   *{box-sizing:border-box;margin:0;padding:0}
-  html{-webkit-text-size-adjust:100%}
-  body{font-family:'Alegreya Sans',system-ui,sans-serif;font-size:17px;line-height:1.5;min-height:100vh}
+  html{-webkit-text-size-adjust:100%;touch-action:manipulation}
+  body{font-family:'Alegreya Sans',system-ui,sans-serif;font-size:17px;line-height:1.5;min-height:100vh;touch-action:manipulation}
   button{font-family:inherit;font-size:inherit;cursor:pointer;border:none;background:none}
   input,select,textarea{font-family:inherit;font-size:16px;width:100%;border-radius:10px;padding:11px 13px;border:1.5px solid rgba(27,36,56,.25);background:var(--parchment-2);color:var(--ink)}
   input:focus,select:focus,textarea:focus{outline:2px solid var(--gold);outline-offset:1px;border-color:var(--gold)}
@@ -206,6 +206,28 @@
   html[data-theme=light] body.panel .login-err{color:var(--danger)}
   html[data-theme=light] .tema-fixo{background:rgba(255,253,246,.85);box-shadow:0 1px 6px rgba(0,0,0,.15)}
 
+  /* --- LGPD: aviso e consentimento --- */
+  .aviso-lgpd{margin:20px 0 4px;border:1.5px solid var(--gold-dim);border-radius:12px;
+    background:rgba(201,162,39,.06);overflow:hidden}
+  .aviso-lgpd summary{cursor:pointer;padding:12px 14px;font-weight:700;color:var(--navy);
+    list-style:none;font-size:.95rem}
+  .aviso-lgpd summary::-webkit-details-marker{display:none}
+  .aviso-lgpd summary span{font-weight:400;opacity:.6;font-size:.85rem}
+  .aviso-lgpd-corpo{padding:2px 16px 16px;font-size:.92rem;color:var(--ink-soft)}
+  .aviso-lgpd-corpo ul{margin:8px 0;padding-left:18px}
+  .aviso-lgpd-corpo li{margin:5px 0}
+  .aviso-lgpd-corpo a{color:var(--warn);font-weight:600}
+  .consent{display:flex;gap:10px;align-items:flex-start;margin:14px 0 2px;cursor:pointer;
+    font-weight:500;font-size:.93rem;color:var(--ink)}
+  .consent input{width:22px;height:22px;flex:0 0 auto;margin-top:1px;accent-color:var(--gold);cursor:pointer}
+  .consent span{line-height:1.4}
+  html[data-theme=light] .aviso-lgpd summary{color:var(--ink)}
+  body.panel .consent, body.panel .aviso-lgpd summary{color:var(--parchment)}
+  .badge.semconsent{background:var(--warn);color:#fff;border-color:var(--warn)}
+  .venc-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+  .venc-aviso{font-size:.9rem;opacity:.8;margin-bottom:14px;line-height:1.5}
+  .venc-sel{display:flex;gap:8px;align-items:center;margin-left:auto}
+
   @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -219,7 +241,12 @@
 const SUPABASE_URL = "https://ghjbljypxksubmcsvaig.supabase.co";
 const SUPABASE_KEY = "sb_publishable_qXCYqg1WdmelY9D1mptZXg_U8NdoKby";
 
-const VERSAO = "2.0.0";
+const VERSAO = "2.1.0";
+
+// LGPD — versão do texto de privacidade que a pessoa aceita ao enviar a ficha.
+// Se um dia mudar o texto do aviso, suba este número; o banco guarda qual foi aceito.
+const CONSENT_VERSAO = "1.0";
+const CONTATO_PRIVACIDADE = "eneaspr+vidas@gmail.com";
 
 // Acesso: as senhas NÃO ficam aqui. Elas ficam no Supabase (Authentication → Users).
 // Estes são só os nomes de usuário; sem a senha, o banco recusa tudo.
@@ -375,7 +402,12 @@ function formVisitante(){
     <label for="v_desc" style="font-weight:500;color:var(--ink-soft)">Descreva seu pedido (opcional)</label>
     <textarea id="v_desc" placeholder="Se quiser, conte um pouco mais para orarmos por você"></textarea>
     <input class="hp" id="v_hp" tabindex="-1" autocomplete="off">
-    <button class="btn-main" id="v_btn" onclick="enviarVisitante()">Enviar minha ficha</button>`;
+    ${avisoPrivacidadeHtml()}
+    <label class="consent" for="v_consent">
+      <input type="checkbox" id="v_consent" onchange="$('#v_btn').disabled=!this.checked">
+      <span>Li o aviso acima e <b>autorizo</b> a ${IGREJA} a guardar e usar meus dados para este contato.</span>
+    </label>
+    <button class="btn-main" id="v_btn" onclick="enviarVisitante()" disabled>Enviar minha ficha</button>`;
   document.querySelector(`#v_culto .chip[data-v="${cultoAgora()}"]`)?.classList.add("on");
 }
 
@@ -384,16 +416,38 @@ window.enviarVisitante = async ()=>{
   const nome=$("#v_nome").value.trim(), zap=soDigitos($("#v_zap").value);
   if(!nome) return toast("Escreva seu nome");
   if(zap.length<10) return toast("Confira o número do WhatsApp");
+  if(!$("#v_consent")?.checked) return toast("Marque a autorização para enviar");
   const btn=$("#v_btn"); btn.disabled=true; btn.textContent="Enviando...";
   const { error } = await db.from("rec_visitantes").insert({
     nome, whatsapp: zap,
     culto: chipVals("v_culto")[0] || cultoAgora(),
     pedido_categorias: chipVals("v_ped"),
-    pedido_descricao: $("#v_desc").value.trim() || null
+    pedido_descricao: $("#v_desc").value.trim() || null,
+    consentimento: true,
+    consent_em: new Date().toISOString(),
+    consent_versao: CONSENT_VERSAO
   });
   if(error){ btn.disabled=false; btn.textContent="Enviar minha ficha"; return toast("Não foi possível enviar. Tente de novo."); }
   telaSucesso("Ficha recebida!", "Obrigado pela sua visita. Em breve você receberá uma mensagem nossa no WhatsApp. Volte sempre!");
 };
+
+// Aviso de privacidade (LGPD) — curto e acolhedor, recolhível.
+function avisoPrivacidadeHtml(){
+  return `<details class="aviso-lgpd">
+    <summary>🔒 Como cuidamos dos seus dados <span>(toque para ler)</span></summary>
+    <div class="aviso-lgpd-corpo">
+      <p>Com carinho e transparência, queremos que você saiba:</p>
+      <ul>
+        <li><b>O que guardamos:</b> seu nome, WhatsApp e, se quiser, o pedido de oração.</li>
+        <li><b>Para quê:</b> agradecer sua visita, orar por você e convidá-lo a voltar.</li>
+        <li><b>Quem vê:</b> somente a liderança pastoral da ${IGREJA}, com acesso protegido por senha.</li>
+        <li><b>Por quanto tempo:</b> por até 1 ano, caso não haja acompanhamento; depois, seus dados são revisados e removidos.</li>
+        <li><b>Seus direitos:</b> você pode pedir para ver, corrigir ou apagar seus dados quando quiser, pelo contato <a href="mailto:${CONTATO_PRIVACIDADE}">${CONTATO_PRIVACIDADE}</a>.</li>
+      </ul>
+      <p style="opacity:.8">Preencher esta ficha é <b>opcional</b> — fique totalmente à vontade.</p>
+    </div>
+  </details>`;
+}
 
 function formDecisao(){
   $("#fichaCard").innerHTML = `
@@ -408,6 +462,10 @@ function formDecisao(){
     <label>Rede de acompanhamento</label>
     ${chipsHtml("d_rede", REDES, false)}
     <input class="hp" id="d_hp" tabindex="-1" autocomplete="off">
+    <label class="consent" for="d_consent">
+      <input type="checkbox" id="d_consent">
+      <span>Informei a pessoa sobre o uso dos dados pela ${IGREJA} e ela <b>autorizou</b> o contato da igreja.</span>
+    </label>
     <button class="btn-main" id="d_btn" onclick="enviarDecisao()">Enviar ficha de decisão</button>`;
 }
 
@@ -419,8 +477,10 @@ window.enviarDecisao = async ()=>{
   if(zap.length<10) return toast("Confira o WhatsApp");
   if(!motivo) return toast("Marque o motivo da decisão");
   if(!rede) return toast("Marque a Rede de acompanhamento");
+  if(!$("#d_consent")?.checked) return toast("Confirme que a pessoa foi informada e autorizou");
   const endereco = $("#d_end").value.trim() || null;
-  fichaPendente = { nome, whatsapp: zap, endereco, motivo, rede, status: "novo" };
+  fichaPendente = { nome, whatsapp: zap, endereco, motivo, rede, status: "novo",
+    consentimento: true, consent_em: new Date().toISOString(), consent_versao: CONSENT_VERSAO };
   const linha = (r, v) => `<div style="display:flex;gap:10px;padding:7px 0;border-bottom:1px solid var(--gold-dim)">
       <span style="min-width:92px;color:var(--gold-light);font-size:.88rem">${r}</span><span>${esc(v)}</span></div>`;
   abrirModal(`
@@ -465,7 +525,7 @@ function renderPainel(){
   document.body.className = "panel";
   if(!session) return renderLogin();
   if(session.role !== "total"){ location.hash = "#decisao"; return; }
-  const tabs = ["Visitantes","Oração","Decisões","Resumo"];
+  const tabs = ["Visitantes","Oração","Decisões","Vencidas","Resumo"];
   const cur = sessionStorage.getItem("rec_tab") || tabs[0];
   app.innerHTML = `
     <div class="panel-top">
@@ -521,6 +581,7 @@ function drawTab(t){
   if(t==="Visitantes") drawVisitantes();
   else if(t==="Oração") drawOracao();
   else if(t==="Decisões") drawKanban();
+  else if(t==="Vencidas") drawVencidas();
   else drawResumo();
 }
 
@@ -565,6 +626,7 @@ function visHtml(lista, visitas){
       <div style="margin-top:7px">
         ${rep?`<span class="badge rep">Visitante recorrente</span>`:""}
         ${(v.pedido_categorias||[]).map(p=>`<span class="badge">${p}</span>`).join("")}
+        ${v.consentimento?"":`<span class="badge semconsent" title="Ficha anterior ao aviso de privacidade">sem registro de consentimento</span>`}
       </div>
       ${v.pedido_descricao?`<div style="margin-top:7px;font-size:.92rem;opacity:.85">“${esc(v.pedido_descricao)}”</div>`:""}
       <div class="rowbtns">
@@ -732,11 +794,11 @@ window.salvarDec = async id=>{
   fecharModal(); drawKanban(); toast("Ficha atualizada");
 };
 
-window.excluir = async (tabela, id)=>{
+window.excluir = async (tabela, id, daVencidas)=>{
   if(!confirm("Excluir esta ficha? Essa ação não pode ser desfeita.")) return;
   const { error } = await db.from(tabela).delete().eq("id",id);
   if(error) return toast("Erro ao excluir — rode o SQL de atualização");
-  if(tabela==="rec_visitantes"){ cacheVis = cacheVis.filter(x=>x.id!==id); refreshVis(); }
+  if(tabela==="rec_visitantes"){ cacheVis = cacheVis.filter(x=>x.id!==id); daVencidas ? drawVencidas() : refreshVis(); }
   else { cacheDec = cacheDec.filter(x=>x.id!==id); drawKanban(); }
   toast("Ficha excluída");
 };
@@ -792,6 +854,79 @@ function drawResumo(){
         <div class="bn">${x.n}</div></div>`).join("")}
     </div>`;
 }
+
+/* ---- Fichas vencidas (LGPD: retenção de 1 ano) ---- */
+// Visitante "vencido": criado há mais de 1 ano E sem ficha de decisão com o mesmo
+// WhatsApp (sinal de acompanhamento). O app NUNCA apaga sozinho: lista, o Bispo revisa,
+// seleciona e confirma. Só então apaga.
+let vencSel = {};
+function fichasVencidas(){
+  const limite = Date.now() - 365*24*60*60*1000;
+  const emAcomp = new Set(cacheDec.map(d=>soDigitos(d.whatsapp)));
+  return cacheVis.filter(v =>
+    new Date(v.criado_em).getTime() < limite &&
+    !emAcomp.has(soDigitos(v.whatsapp))
+  );
+}
+function drawVencidas(){
+  vencSel = {};
+  const lista = fichasVencidas();
+  let html = `<div class="venc-aviso">
+    Visitantes cadastrados há <b>mais de 1 ano</b> e <b>sem</b> ficha de decisão com o mesmo WhatsApp.
+    Pela LGPD, dados que não são mais necessários devem ser removidos. Revise com calma:
+    nada é apagado sem a sua confirmação.</div>`;
+  if(!lista.length){
+    html += `<div class="empty">Nenhuma ficha vencida. Tudo em dia. 🕊️</div>`;
+    $("#pbody").innerHTML = html; return;
+  }
+  html += `<div class="venc-head">
+    <button class="btn-s" onclick="vencMarcarTodas(true)">Selecionar todas</button>
+    <button class="btn-s" onclick="vencMarcarTodas(false)">Limpar seleção</button>
+    <div class="venc-sel">
+      <button class="btn-s" style="background:var(--danger);color:#fff;border-color:var(--danger)"
+        onclick="vencExcluirSelecionadas()">🗑 Excluir selecionadas</button>
+    </div>
+  </div><div id="venclist">`;
+  html += vencHtml(lista) + `</div>`;
+  $("#pbody").innerHTML = html;
+}
+function vencHtml(lista){
+  let html="";
+  lista.forEach(v=>{
+    html += `<div class="pcard" style="display:flex;gap:12px;align-items:flex-start">
+      <input type="checkbox" style="width:22px;height:22px;flex:0 0 auto;margin-top:3px;accent-color:var(--gold)"
+        ${vencSel[v.id]?"checked":""} onchange="vencSel['${v.id}']=this.checked">
+      <div style="flex:1">
+        <h3>${esc(v.nome)}</h3>
+        <div class="meta">${fmtFone(v.whatsapp)} · cadastrado em ${new Date(v.criado_em).toLocaleDateString("pt-BR")}</div>
+        <div style="margin-top:7px">
+          ${v.consentimento?"":`<span class="badge semconsent">sem registro de consentimento</span>`}
+        </div>
+        <div class="rowbtns">
+          <button class="btn-s" onclick="boasVindas('${v.id}')">WhatsApp</button>
+          <button class="btn-s" style="background:var(--danger);color:#fff;border-color:var(--danger)"
+            onclick="excluir('rec_visitantes','${v.id}',true)">🗑 Excluir esta</button>
+        </div>
+      </div>
+    </div>`;
+  });
+  return html;
+}
+window.vencMarcarTodas = (val)=>{
+  fichasVencidas().forEach(v=>vencSel[v.id]=val);
+  $("#venclist").innerHTML = vencHtml(fichasVencidas());
+};
+window.vencExcluirSelecionadas = async ()=>{
+  const ids = Object.keys(vencSel).filter(k=>vencSel[k]);
+  if(!ids.length) return toast("Selecione ao menos uma ficha");
+  if(!confirm(`Excluir ${ids.length} ficha(s) de visitante? Essa ação não pode ser desfeita.`)) return;
+  const { error } = await db.from("rec_visitantes").delete().in("id", ids);
+  if(error) return toast("Erro ao excluir");
+  cacheVis = cacheVis.filter(v=>!ids.includes(v.id));
+  vencSel = {};
+  toast(`${ids.length} ficha(s) excluída(s)`);
+  drawVencidas();
+};
 
 /* ================= TEMA (sol/lua) ================= */
 function temaAtual(){

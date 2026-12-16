@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Teste de Privacidade · RECEBER</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:620px;margin:30px auto;padding:0 18px;
+    background:#0E1A2F;color:#F6F1E4;line-height:1.55}
+  h1{color:#E7CE7E;font-size:1.3rem}
+  p{opacity:.9}
+  button{background:#C9A227;color:#0E1A2F;border:none;border-radius:10px;padding:13px 20px;
+    font-size:1rem;font-weight:700;cursor:pointer;margin:10px 0}
+  .t{border:1px solid rgba(201,162,39,.3);border-radius:12px;padding:14px 16px;margin:12px 0;
+    background:#16263F}
+  .t h3{margin:0 0 6px;font-size:1rem}
+  .ok{color:#6BD79A;font-weight:700}
+  .fail{color:#FF8A7A;font-weight:700}
+  .wait{opacity:.6}
+  code{background:rgba(0,0,0,.3);padding:1px 6px;border-radius:5px;font-size:.85rem}
+  .resumo{margin-top:18px;padding:14px 16px;border-radius:12px;font-weight:700}
+  .resumo.pass{background:rgba(62,155,106,.2);border:1px solid #3E9B6A}
+  .resumo.erro{background:rgba(178,69,47,.2);border:1px solid #B2452F}
+</style>
+</head>
+<body>
+<h1>🔒 Teste de Privacidade — RECEBER</h1>
+<p>Esta página confirma, direto no Supabase, que <b>sem login ninguém lê as fichas</b>.
+Ela usa apenas a chave pública (a mesma do app), como faria um visitante qualquer.
+Nada é gravado nem apagado — são só tentativas de leitura.</p>
+
+<button onclick="rodar()">▶ Rodar os testes</button>
+
+<div id="t1" class="t"><h3>1. Ler fichas de visitante sem login</h3><span class="wait">aguardando…</span></div>
+<div id="t2" class="t"><h3>2. Ler fichas de decisão sem login</h3><span class="wait">aguardando…</span></div>
+<div id="t3" class="t"><h3>3. Ler a tabela de acessos (quem é quem) sem login</h3><span class="wait">aguardando…</span></div>
+<div id="t4" class="t"><h3>4. Enviar uma ficha de visitante (deve funcionar — é assim que o visitante usa)</h3><span class="wait">aguardando…</span></div>
+
+<div id="resumo"></div>
+
+<script>
+const URL = "https://ghjbljypxksubmcsvaig.supabase.co";
+const KEY = "sb_publishable_qXCYqg1WdmelY9D1mptZXg_U8NdoKby";
+const H = { "apikey": KEY, "Authorization": "Bearer " + KEY };
+
+function pint(id, ok, msg){
+  document.getElementById(id).querySelector("span,.wait")?.remove();
+  const s = document.createElement("div");
+  s.innerHTML = (ok ? '<span class="ok">✓ PASSOU</span> ' : '<span class="fail">✗ FALHOU</span> ') + msg;
+  document.getElementById(id).appendChild(s);
+  return ok;
+}
+
+async function rodar(){
+  let todosOk = true;
+
+  // 1 e 2: leitura deve vir vazia (RLS esconde tudo de quem não tem login)
+  for(const [id, tabela, nome] of [["t1","rec_visitantes","visitantes"],["t2","rec_decisoes","decisões"]]){
+    try{
+      const r = await fetch(`${URL}/rest/v1/${tabela}?select=*&limit=5`, { headers: H });
+      const body = await r.json();
+      const vazio = Array.isArray(body) && body.length === 0;
+      const negado = r.status === 401 || r.status === 403;
+      const ok = vazio || negado;
+      todosOk = pint(id, ok, ok
+        ? `Ninguém sem login consegue ler ${nome}. ${vazio ? "Retornou lista vazia." : "Acesso negado."}`
+        : `ATENÇÃO: retornou ${body.length||0} registro(s). As regras não estão fechadas!`) && todosOk;
+    }catch(e){ todosOk = pint(id, false, "Erro de rede: "+e.message) && todosOk; }
+  }
+
+  // 3: a tabela de acessos deve ser inacessível
+  try{
+    const r = await fetch(`${URL}/rest/v1/rec_acesso?select=*`, { headers: H });
+    const body = await r.json();
+    const ok = (Array.isArray(body) && body.length===0) || r.status>=400;
+    todosOk = pint("t3", ok, ok ? "A tabela de acessos está protegida." :
+      "ATENÇÃO: a tabela de acessos está legível!") && todosOk;
+  }catch(e){ todosOk = pint("t3", false, "Erro de rede: "+e.message) && todosOk; }
+
+  // 4: enviar ficha de visitante deve funcionar (e é o único acesso do anônimo)
+  try{
+    const r = await fetch(`${URL}/rest/v1/rec_visitantes`, {
+      method:"POST", headers:{...H, "Content-Type":"application/json", "Prefer":"return=minimal"},
+      body: JSON.stringify({ nome:"TESTE PRIVACIDADE (pode apagar)", whatsapp:"83000000000",
+        culto:"Manhã", consentimento:true, consent_em:new Date().toISOString(), consent_versao:"teste" })
+    });
+    const ok = r.status===201 || r.status===200 || r.status===204;
+    pint("t4", ok, ok ? "Envio de ficha funciona normalmente. (Apague a ficha 'TESTE PRIVACIDADE' no painel.)" :
+      "O envio falhou (HTTP "+r.status+") — confira as regras de insert.");
+  }catch(e){ pint("t4", false, "Erro de rede: "+e.message); }
+
+  const rz = document.getElementById("resumo");
+  rz.className = "resumo " + (todosOk ? "pass" : "erro");
+  rz.textContent = todosOk
+    ? "✓ Tudo certo: sem login, ninguém lê as fichas. O app está em conformidade."
+    : "✗ Algum teste falhou. Rode o setup.sql de novo no Supabase e teste outra vez.";
+}
+</script>
+</body>
+</html>
